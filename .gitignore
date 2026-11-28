@@ -1,0 +1,74 @@
+# =============================================================================
+# .NET / C#
+# =============================================================================
+
+# Build output
+bin/
+obj/
+out/
+
+# NuGet packages
+*.nupkg
+*.snupkg
+**/packages.lock.json
+
+# Visual Studio
+.vs/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.userprefs
+
+# Visual Studio Code
+.vscode/*.vscode
+.vscode/settings.json
+.vscode/launch.json
+
+# JetBrains Rider / ReSharper
+.idea/
+*.DotSettings.user
+*_ReSharper*
+*.sln.DotSettings.user
+
+# Test results
+**/TestResults/
+**/*.trx
+**/coverage/
+**/*.coverage
+**/coverage.xml
+
+# Local user secrets / overrides (don't commit connection strings/passwords)
+appsettings.Development.json
+appsettings.Local.json
+*.local.json
+
+# =============================================================================
+# OS / Editor
+# =============================================================================
+
+.DS_Store
+Thumbs.db
+thumbs.db
+*.log
+*.tmp
+*.temp
+
+# =============================================================================
+# Project-specific
+# =============================================================================
+
+# Local spill / deadletter directories (runtime data, not source)
+src/**/spill/
+src/**/deadletter/
+/var/lib/aggregator/
+
+# Docker volumes (runtime data)
+spill/
+deadletter/
+
+# =============================================================================
+# Tools / scripts output
+# =============================================================================
+
+scripts/*.log
