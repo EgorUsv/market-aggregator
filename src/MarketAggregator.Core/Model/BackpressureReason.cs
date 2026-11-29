@@ -6,5 +6,7 @@ public enum BackpressureReason
     OverflowFull,
     DbWriteSlow,
     DiskQuota,
+    ValidationFailed,
+    Duplicate,
     Other
 }

@@ -8,6 +8,8 @@ public static class BackpressureReasonExtensions
         BackpressureReason.OverflowFull => "overflow_full",
         BackpressureReason.DbWriteSlow => "db_write_slow",
         BackpressureReason.DiskQuota => "disk_quota",
+        BackpressureReason.ValidationFailed => "validation_failed",
+        BackpressureReason.Duplicate => "duplicate",
         _ => "other"
     };
 }
