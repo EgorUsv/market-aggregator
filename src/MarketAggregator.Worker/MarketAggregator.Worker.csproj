@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>MarketAggregator.Worker</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../MarketAggregator.Core/MarketAggregator.Core.csproj" />
+    <ProjectReference Include="../MarketAggregator.Infrastructure/MarketAggregator.Infrastructure.csproj" />
+    <ProjectReference Include="../MarketAggregator.Application/MarketAggregator.Application.csproj" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
+    <None Update="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
