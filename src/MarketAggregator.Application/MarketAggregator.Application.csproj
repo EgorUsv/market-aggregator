@@ -5,5 +5,8 @@
   <ItemGroup>
     <ProjectReference Include="../MarketAggregator.Core/MarketAggregator.Core.csproj" />
     <PackageReference Include="Microsoft.Extensions.Logging" />
+    <PackageReference Include="Microsoft.Extensions.Options" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+    <PackageReference Include="Polly" />
   </ItemGroup>
 </Project>

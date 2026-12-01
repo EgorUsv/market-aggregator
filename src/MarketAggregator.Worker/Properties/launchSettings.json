@@ -1,0 +1,13 @@
+{
+  "profiles": {
+    "MarketAggregator.Worker": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "launchUrl": "scalar/v1",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "applicationUrl": "https://localhost:59413;http://localhost:59415"
+    }
+  }
+}

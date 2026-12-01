@@ -4,5 +4,5 @@ namespace MarketAggregator.Core.Abstractions;
 
 public interface IQuoteNormalizer<TRaw>
 {
-    Tick Normalize(TRaw raw, string source);
+    ParseResult Normalize(TRaw raw, string source, DateTimeOffset receivedAt, ParseOutput output);
 }

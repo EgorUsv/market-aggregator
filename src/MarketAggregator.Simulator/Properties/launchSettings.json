@@ -1,0 +1,13 @@
+{
+  "profiles": {
+    "MarketAggregator.Simulator": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "launchUrl": "scalar/v1",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "applicationUrl": "https://localhost:59414;http://localhost:59416"
+    }
+  }
+}

@@ -1,79 +1,119 @@
 using System.Collections.Concurrent;
-using System.Threading;
+using MarketAggregator.Core.Model;
 
 namespace MarketAggregator.Application.Services;
 
-public sealed class DeduplicationService<TKey> : IDisposable where TKey : notnull
+public sealed class DeduplicationService
 {
-    private readonly ConcurrentDictionary<TKey, long> _seen = new();
-    private readonly Timer _janitor;
-    private readonly long _windowMs;
-    private long _count;
-    private int _disposed;
+    private readonly ConcurrentDictionary<TickDeduplicationKey, long> _seen = new();
+    private readonly TimeProvider _timeProvider;
+    private readonly TimeSpan _cleanupInterval;
+    private readonly long _windowTicks;
+    private readonly int _maxEntries;
+    private long _entries;
+    private long _overflow;
 
-    public DeduplicationService(TimeSpan window, TimeSpan cleanupInterval)
+    public DeduplicationService(Core.Options.DeduplicationOptions options, TimeProvider timeProvider)
     {
-        _windowMs = (long)window.TotalMilliseconds;
-        _janitor = new Timer(Cleanup, null, cleanupInterval, cleanupInterval);
+        _timeProvider = timeProvider;
+        _cleanupInterval = options.CleanupInterval;
+        _maxEntries = options.MaxEntries;
+        _windowTicks = (long)(options.Window.TotalSeconds * timeProvider.TimestampFrequency);
     }
 
-    public long Count => Interlocked.Read(ref _count);
-
-    public bool TryAdd(TKey key)
+    public enum Outcome
     {
-        if (_disposed == 1)
-            return false;
+        Accepted,
 
-        var now = Environment.TickCount64;
-        var expiry = now + _windowMs;
+        Duplicate,
+
+        Overflow,
+    }
+
+    public long Entries => Interlocked.Read(ref _entries);
+
+    public long OverflowCount => Interlocked.Read(ref _overflow);
+
+    public int MaxEntries => _maxEntries;
+
+    public Outcome TryAdd(in TickDeduplicationKey key)
+    {
+        var now = _timeProvider.GetTimestamp();
+        var expiry = now + _windowTicks;
 
         while (true)
         {
-            if (!_seen.TryGetValue(key, out var currentExpiry))
+            if (_seen.TryGetValue(key, out var currentExpiry))
             {
-                if (_seen.TryAdd(key, expiry))
+                if (currentExpiry > now)
                 {
-                    Interlocked.Increment(ref _count);
-                    return true;
+                    return Outcome.Duplicate;
                 }
-                continue;
-            }
 
-            if (currentExpiry <= now)
-            {
                 if (_seen.TryUpdate(key, expiry, currentExpiry))
-                    return true;
+                {
+                    return Outcome.Accepted;
+                }
+
                 continue;
             }
 
-            return false;
+            if (Interlocked.Increment(ref _entries) > _maxEntries)
+            {
+                Interlocked.Decrement(ref _entries);
+
+                if (_seen.ContainsKey(key))
+                {
+                    continue;
+                }
+
+                Interlocked.Increment(ref _overflow);
+                return Outcome.Overflow;
+            }
+
+            if (_seen.TryAdd(key, expiry))
+            {
+                return Outcome.Accepted;
+            }
+
+            Interlocked.Decrement(ref _entries);
         }
     }
 
-    private void Cleanup(object? state)
+    public async Task RunCleanupAsync(CancellationToken ct)
     {
-        if (_disposed == 1)
-            return;
-
-        var now = Environment.TickCount64;
-
-        foreach (var kvp in _seen)
+        using var timer = new PeriodicTimer(_cleanupInterval, _timeProvider);
+        while (await timer.WaitForNextTickAsync(ct))
         {
-            if (kvp.Value > now)
-                continue;
-
-            if (_seen.TryRemove(kvp))
-                Interlocked.Decrement(ref _count);
+            RemoveExpired();
         }
     }
 
-    public void Dispose()
+    public long RemoveExpired()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 1)
-            return;
+        var now = _timeProvider.GetTimestamp();
+        var removed = 0L;
 
-        _janitor.Dispose();
+        foreach (var entry in _seen)
+        {
+            if (entry.Value > now)
+            {
+                continue;
+            }
+
+            if (_seen.TryRemove(entry))
+            {
+                Interlocked.Decrement(ref _entries);
+                removed++;
+            }
+        }
+
+        return removed;
+    }
+
+    public void Clear()
+    {
         _seen.Clear();
-        Interlocked.Exchange(ref _count, 0);
+        Interlocked.Exchange(ref _entries, 0);
     }
 }

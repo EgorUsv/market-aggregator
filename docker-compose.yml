@@ -1,0 +1,101 @@
+
+name: market-aggregator
+
+x-simulator-defaults: &simulator-defaults
+  build:
+    context: .
+    dockerfile: src/MarketAggregator.Simulator/Dockerfile
+  image: market-aggregator-simulator:local
+  restart: "no"
+  environment: &simulator-env
+    ASPNETCORE_URLS: "http://0.0.0.0:8080"
+    Simulator__ReplayBufferSize: "1000"
+    Simulator__PerClientQueueCapacity: "10000"
+    Simulator__HeartbeatInterval: "00:00:05"
+
+services:
+
+
+  alpha:
+    <<: *simulator-defaults
+    container_name: ex-alpha
+    ports:
+      - "8081:8080"
+    environment:
+      <<: *simulator-env
+      Simulator__Format: "alpha"
+
+  beta:
+    <<: *simulator-defaults
+    container_name: ex-beta
+    ports:
+      - "8082:8080"
+    environment:
+      <<: *simulator-env
+      Simulator__Format: "beta"
+
+  gamma:
+    <<: *simulator-defaults
+    container_name: ex-gamma
+    ports:
+      - "8083:8080"
+    environment:
+      <<: *simulator-env
+      Simulator__Format: "gamma"
+
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: aggregator-db
+    restart: "no"
+    environment:
+      POSTGRES_DB: market_aggregator
+      POSTGRES_USER: aggregator
+      POSTGRES_PASSWORD: aggregator
+      PGDATA: /var/lib/postgresql/data/pgdata
+    command:
+      - "postgres"
+      - "-c"
+      - "shared_buffers=256MB"
+      - "-c"
+      - "max_connections=50"
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aggregator -d market_aggregator"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+
+
+  aggregator:
+    build:
+      context: .
+      dockerfile: src/MarketAggregator.Worker/Dockerfile
+    image: market-aggregator:local
+    container_name: aggregator
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    environment:
+      ASPNETCORE_URLS: "http://+:8080"
+      Postgres__ConnectionString: "Host=postgres;Port=5432;Database=market_aggregator;Username=aggregator;Password=aggregator;Pooling=true;Minimum Pool Size=2;Maximum Pool Size=8;Connection Idle Lifetime=60;Timeout=10;Command Timeout=10"
+      Aggregator__Sources__0__Name: "alpha"
+      Aggregator__Sources__0__Format: "alpha"
+      Aggregator__Sources__0__Url: "ws://alpha:8080/ws"
+      Aggregator__Sources__1__Name: "beta"
+      Aggregator__Sources__1__Format: "beta"
+      Aggregator__Sources__1__Url: "ws://beta:8080/ws"
+      Aggregator__Sources__2__Name: "gamma"
+      Aggregator__Sources__2__Format: "gamma"
+      Aggregator__Sources__2__Url: "ws://gamma:8080/ws"
+    stop_grace_period: 60s
+
+volumes:
+  pgdata:

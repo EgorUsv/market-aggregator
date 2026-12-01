@@ -1,15 +1,47 @@
-using MarketAggregator.Application.Services;
+using MarketAggregator.Application;
+using MarketAggregator.Application.Parsing;
 using MarketAggregator.Infrastructure;
-using MarketAggregator.Worker.Services;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
+using MarketAggregator.Worker.Composition;
+using MarketAggregator.Worker.Observability;
+using Microsoft.Extensions.Options;
+using Scalar.AspNetCore;
 
-var builder = Host.CreateApplicationBuilder(args);
-var connectionString = builder.Configuration.GetConnectionString("MarketAggregator")!;
-builder.Services.AddInfrastructure(connectionString);
-builder.Services.AddSingleton<AggregationOrchestrator>();
-builder.Services.AddHostedService<Worker>();
+var builder = WebApplication.CreateBuilder(args);
 
-using var host = builder.Build();
-await host.RunAsync();
+builder.Services.AddMarketAggregatorParsing();
+builder.Services.AddMarketAggregatorApplication();
+builder.Services.AddMarketAggregatorInfrastructure();
+builder.Services.AddMarketAggregatorWorker(builder.Configuration);
+builder.Services.AddOpenApi();
+
+var app = builder.Build();
+
+try
+{
+    WorkerSetup.ValidateOptions(app.Services);
+}
+catch (OptionsValidationException error)
+{
+    foreach (var failure in error.Failures)
+    {
+        StartupLogs.LogConfigurationFailure(app.Logger, failure);
+    }
+
+    StartupLogs.LogStartupAbandoned(app.Logger);
+    return 1;
+}
+
+app.MapOpenApi();
+app.MapScalarApiReference();
+app.MapStatsEndpoints();
+
+try
+{
+    await app.RunAsync();
+    return 0;
+}
+catch (Exception error)
+{
+    StartupLogs.LogHostFaulted(app.Logger, error);
+    return 1;
+}

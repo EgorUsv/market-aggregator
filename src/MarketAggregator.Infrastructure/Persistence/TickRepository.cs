@@ -1,8 +1,5 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
+using System.Globalization;
+using System.Text;
 using MarketAggregator.Core.Abstractions;
 using MarketAggregator.Core.Model;
 using Npgsql;
@@ -12,61 +9,104 @@ namespace MarketAggregator.Infrastructure.Persistence;
 
 public sealed class TickRepository : ITickRepository
 {
-    private readonly string _connectionString;
+    private static readonly CompositeFormat InsertSqlFormat = CompositeFormat.Parse("""
+        INSERT INTO {0} (id, source, ticker, price, volume, "timestamp", received_at)
+        SELECT * FROM unnest(@ids, @sources, @tickers, @prices, @volumes, @timestamps, @received_ats)
+        ON CONFLICT (id, "timestamp") DO NOTHING
+        RETURNING 1
+        """);
 
-    public TickRepository(string connectionString)
+    private readonly NpgsqlDataSource _dataSource;
+    private readonly string _insertSql;
+
+    public TickRepository(NpgsqlDataSource dataSource, PostgresOptions options)
     {
-        _connectionString = connectionString;
+        ArgumentNullException.ThrowIfNull(dataSource);
+        ArgumentNullException.ThrowIfNull(options);
+
+        _dataSource = dataSource;
+
+        _insertSql = string.Format(CultureInfo.InvariantCulture, InsertSqlFormat, QuoteIdentifier(options.TableName));
     }
 
-    public async Task<int> InsertBatchAsync(IEnumerable<Tick> ticks, CancellationToken ct = default)
+    public async Task<int> InsertBatchAsync(IReadOnlyList<Tick> ticks, CancellationToken ct = default)
     {
-        var list = ticks as IReadOnlyList<Tick> ?? ticks.ToList();
-        if (list.Count == 0)
-            return 0;
+        ArgumentNullException.ThrowIfNull(ticks);
 
-        var sources = new string[list.Count];
-        var tickers = new string[list.Count];
-        var prices = new decimal[list.Count];
-        var volumes = new decimal[list.Count];
-        var timestamps = new DateTimeOffset[list.Count];
-        var receivedAts = new DateTimeOffset[list.Count];
-
-        for (int i = 0; i < list.Count; i++)
+        if (ticks.Count == 0)
         {
-            var t = list[i];
-            sources[i] = t.Source;
-            tickers[i] = t.Ticker;
-            prices[i] = t.Price;
-            volumes[i] = t.Volume;
-            timestamps[i] = t.Timestamp;
-            receivedAts[i] = t.ReceivedAt;
+            return 0;
         }
 
-        await using var conn = new NpgsqlConnection(_connectionString);
-        await conn.OpenAsync(ct);
+        var columns = ProjectColumns(ticks);
 
-        const string sql = """
-            INSERT INTO ticks (source, ticker, price, volume, timestamp, received_at)
-            SELECT * FROM unnest(
-                @sources::text[],
-                @tickers::text[],
-                @prices::numeric[],
-                @volumes::numeric[],
-                @timestamps::timestamptz[],
-                @received_ats::timestamptz[]
-            )
-            ON CONFLICT (source, ticker, timestamp) DO NOTHING;
-            """;
+        await using var command = _dataSource.CreateCommand(_insertSql);
+        AddArrayParameter(command, "ids", NpgsqlDbType.Array | NpgsqlDbType.Uuid, columns.Ids);
+        AddArrayParameter(command, "sources", NpgsqlDbType.Array | NpgsqlDbType.Text, columns.Sources);
+        AddArrayParameter(command, "tickers", NpgsqlDbType.Array | NpgsqlDbType.Text, columns.Tickers);
+        AddArrayParameter(command, "prices", NpgsqlDbType.Array | NpgsqlDbType.Numeric, columns.Prices);
+        AddArrayParameter(command, "volumes", NpgsqlDbType.Array | NpgsqlDbType.Numeric, columns.Volumes);
+        AddArrayParameter(command, "timestamps", NpgsqlDbType.Array | NpgsqlDbType.Timestamp, columns.Timestamps);
+        AddArrayParameter(command, "received_ats", NpgsqlDbType.Array | NpgsqlDbType.Timestamp, columns.ReceivedAts);
 
-        await using var cmd = new NpgsqlCommand(sql, conn);
-        cmd.Parameters.Add(new NpgsqlParameter("sources", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = sources });
-        cmd.Parameters.Add(new NpgsqlParameter("tickers", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = tickers });
-        cmd.Parameters.Add(new NpgsqlParameter("prices", NpgsqlDbType.Array | NpgsqlDbType.Numeric) { Value = prices });
-        cmd.Parameters.Add(new NpgsqlParameter("volumes", NpgsqlDbType.Array | NpgsqlDbType.Numeric) { Value = volumes });
-        cmd.Parameters.Add(new NpgsqlParameter("timestamps", NpgsqlDbType.Array | NpgsqlDbType.TimestampTz) { Value = timestamps });
-        cmd.Parameters.Add(new NpgsqlParameter("received_ats", NpgsqlDbType.Array | NpgsqlDbType.TimestampTz) { Value = receivedAts });
+        var inserted = 0;
 
-        return await cmd.ExecuteNonQueryAsync(ct);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+
+        while (await reader.ReadAsync(ct))
+        {
+            inserted++;
+        }
+
+        return inserted;
+    }
+
+    private static Columns ProjectColumns(IReadOnlyList<Tick> ticks)
+    {
+        var count = ticks.Count;
+        var columns = new Columns(count);
+
+        for (var i = 0; i < count; i++)
+        {
+            var tick = ticks[i];
+
+            columns.Ids[i] = tick.Id.IsEmpty
+                ? TickId.Compute(TickDeduplicationKey.From(tick)).Value
+                : tick.Id.Value;
+            columns.Sources[i] = tick.Source;
+            columns.Tickers[i] = tick.Ticker;
+            columns.Prices[i] = tick.Price;
+            columns.Volumes[i] = tick.Volume;
+
+            columns.Timestamps[i] = AsUtcColumn(TickDeduplicationKey.TruncateToMicroseconds(tick.Timestamp).UtcDateTime);
+            columns.ReceivedAts[i] = AsUtcColumn(tick.ReceivedAt.UtcDateTime);
+        }
+
+        return columns;
+    }
+
+    private static void AddArrayParameter<T>(NpgsqlCommand command, string name, NpgsqlDbType type, T[] values)
+        => command.Parameters.Add(new NpgsqlParameter(name, type) { Value = values });
+
+    private static DateTime AsUtcColumn(DateTime value) => DateTime.SpecifyKind(value, DateTimeKind.Unspecified);
+
+    private static string QuoteIdentifier(string name)
+        => '"' + name.Replace("\"", "\"\"", StringComparison.Ordinal) + '"';
+
+    private sealed class Columns(int count)
+    {
+        public Guid[] Ids { get; } = new Guid[count];
+
+        public string[] Sources { get; } = new string[count];
+
+        public string[] Tickers { get; } = new string[count];
+
+        public decimal[] Prices { get; } = new decimal[count];
+
+        public decimal[] Volumes { get; } = new decimal[count];
+
+        public DateTime[] Timestamps { get; } = new DateTime[count];
+
+        public DateTime[] ReceivedAts { get; } = new DateTime[count];
     }
 }

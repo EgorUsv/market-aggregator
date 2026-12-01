@@ -58,17 +58,12 @@ thumbs.db
 # Project-specific
 # =============================================================================
 
-# Local spill / deadletter directories (runtime data, not source)
-src/**/spill/
-src/**/deadletter/
 /var/lib/aggregator/
+var/
 
 # Docker volumes (runtime data)
 spill/
 deadletter/
 
-# =============================================================================
-# Tools / scripts output
-# =============================================================================
-
-scripts/*.log
+# Isolated build output for parallel agents (-p:ArtifactsPath)
+.agentbuild/

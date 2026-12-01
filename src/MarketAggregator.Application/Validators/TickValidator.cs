@@ -1,17 +1,56 @@
+using System.Text.RegularExpressions;
 using MarketAggregator.Core.Model;
+using MarketAggregator.Core.Options;
 
 namespace MarketAggregator.Application.Validators;
 
-public static class TickValidator
+public sealed class TickValidator
 {
-    public static bool TryValidate(Tick tick, out string? reason)
+    private readonly ValidationOptions _options;
+    private readonly Regex _tickerPattern;
+    private readonly TimeProvider _timeProvider;
+
+    public TickValidator(ValidationOptions options, TimeProvider timeProvider)
     {
-        if (tick.Timestamp == default) { reason = "invalid_timestamp"; return false; }
-        if (tick.Price <= 0) { reason = "non_positive_price"; return false; }
-        if (tick.Volume < 0) { reason = "negative_volume"; return false; }
-        if (string.IsNullOrWhiteSpace(tick.Ticker)) { reason = "invalid_ticker"; return false; }
-        if (string.IsNullOrWhiteSpace(tick.Source)) { reason = "invalid_source"; return false; }
-        reason = null;
+        _options = options;
+        _timeProvider = timeProvider;
+        _tickerPattern = new Regex(options.TickerPattern, RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+    }
+
+    public bool TryValidate(Tick tick, out RejectReason reason)
+    {
+        if (tick.Price <= 0m)
+        {
+            reason = RejectReason.NonPositivePrice;
+            return false;
+        }
+
+        if (tick.Volume < 0m)
+        {
+            reason = RejectReason.NegativeVolume;
+            return false;
+        }
+
+        if (string.IsNullOrEmpty(tick.Ticker) || !_tickerPattern.IsMatch(tick.Ticker))
+        {
+            reason = RejectReason.InvalidTicker;
+            return false;
+        }
+
+        if (tick.Timestamp == default)
+        {
+            reason = RejectReason.InvalidTimestamp;
+            return false;
+        }
+
+        var now = _timeProvider.GetUtcNow();
+        if (tick.Timestamp > now + _options.MaxClockSkew || tick.Timestamp < now - _options.MaxTickAge)
+        {
+            reason = RejectReason.TimestampOutOfRange;
+            return false;
+        }
+
+        reason = RejectReason.None;
         return true;
     }
 }

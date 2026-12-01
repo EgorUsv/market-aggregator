@@ -1,10 +1,23 @@
-using System.Threading;
-using System.Threading.Tasks;
+using System.Threading.Channels;
 
 namespace MarketAggregator.Core.Abstractions;
+
+public enum OverflowDecision
+{
+    Accepted,
+
+    DroppedNewest,
+
+    DroppedOldest,
+}
 
 public interface IOverflowStrategy<T>
 {
     string Name { get; }
-    ValueTask<bool> TryOfferAsync(T item, CancellationToken ct = default);
+
+    ValueTask<OverflowDecision> OfferAsync(
+        ChannelWriter<T> writer,
+        ChannelReader<T> reader,
+        T item,
+        CancellationToken ct);
 }

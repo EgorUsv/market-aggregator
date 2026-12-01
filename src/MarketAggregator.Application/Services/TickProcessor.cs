@@ -1,38 +1,52 @@
-using System.Threading;
+using MarketAggregator.Application.Validators;
 using MarketAggregator.Core.Abstractions;
 using MarketAggregator.Core.Model;
-using MarketAggregator.Application.Validators;
 
 namespace MarketAggregator.Application.Services;
 
+public enum TickProcessOutcome
+{
+    Accepted,
+    Rejected,
+    Duplicate,
+    Dropped,
+}
+
+public readonly record struct TickProcessingResult(TickProcessOutcome Outcome, RejectReason Reason, Tick Tick);
+
 public sealed class TickProcessor
 {
-    private readonly DeduplicationService<TickDeduplicationKey> _deduplicator;
-    private readonly IBackpressureMonitor _monitor;
+    private readonly TickValidator _validator;
+    private readonly DeduplicationService _deduplicator;
+    private readonly IPipelineStats _stats;
 
-    public TickProcessor(DeduplicationService<TickDeduplicationKey> deduplicator, IBackpressureMonitor monitor)
+    public TickProcessor(TickValidator validator, DeduplicationService deduplicator, IPipelineStats stats)
     {
+        _validator = validator;
         _deduplicator = deduplicator;
-        _monitor = monitor;
+        _stats = stats;
     }
 
-    public bool Process(Tick tick, CancellationToken ct)
+    public TickProcessingResult Process(Tick tick, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
 
-        if (!TickValidator.TryValidate(tick, out _))
+        if (!_validator.TryValidate(tick, out var reason))
         {
-            _monitor.OnItemRejected("validator", BackpressureReason.ValidationFailed);
-            return false;
+            _stats.TickRejected(tick.Source, reason);
+            return new TickProcessingResult(TickProcessOutcome.Rejected, reason, tick);
         }
 
-        var dedupKey = new TickDeduplicationKey(tick.Source, tick.Ticker, tick.Timestamp);
-        if (!_deduplicator.TryAdd(dedupKey))
+        var key = TickDeduplicationKey.From(tick);
+        var dedup = _deduplicator.TryAdd(key);
+
+        if (dedup == DeduplicationService.Outcome.Duplicate)
         {
-            _monitor.OnItemRejected("deduplicator", BackpressureReason.Duplicate);
-            return false;
+            _stats.DuplicateInMemory(tick.Source);
+            return new TickProcessingResult(TickProcessOutcome.Duplicate, RejectReason.None, tick);
         }
 
-        return true;
+        var processed = tick with { Id = TickId.Compute(key) };
+        return new TickProcessingResult(TickProcessOutcome.Accepted, RejectReason.None, processed);
     }
 }
