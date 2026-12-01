@@ -41,7 +41,7 @@ public sealed partial class BatchWriter
         _timeProvider = timeProvider;
         _logger = logger;
         _throttle = throttle;
-        _pipeline = WriteResilience.Build(options, classifier, _circuitState, OnRetry, OnCircuitStateChanged);
+        _pipeline = WriteResilience.Build(options, classifier, _circuitState, OnCircuitStateChanged);
     }
 
     public CircuitState CircuitState => _circuitState.CircuitState;
@@ -163,7 +163,13 @@ public sealed partial class BatchWriter
                 {
                     throw;
                 }
-                catch (Exception error) when (!_classifier.IsTransient(error))
+                // A BrokenCircuitException means the circuit is open and the call was not made.
+                // That is NOT a permanent error (the database may well come back), so it must not be
+                // poisoned here. Exclude it so it falls through to the retry branch below, which holds
+                // the batch and backs off until the circuit transitions to HalfOpen. This keeps
+                // backpressure so the buffer fills and DropOldest sheds only overflow, instead of
+                // discarding the whole buffer on every open-circuit attempt.
+                catch (Exception error) when (!_classifier.IsTransient(error) && error is not OperationCanceledException && error is not BrokenCircuitException)
                 {
                     _stats.TickPoisoned(batch.Count);
 
@@ -175,8 +181,14 @@ public sealed partial class BatchWriter
 
                     return;
                 }
+                catch (Exception error) when (error is OperationCanceledException)
+                {
+                    throw;
+                }
                 catch (Exception error)
                 {
+                    _stats.WriteRetried();
+
                     var decision = _throttle.Decide("writer|holding");
                     if (decision.ShouldLog)
                     {
@@ -228,17 +240,6 @@ public sealed partial class BatchWriter
         batch.Clear();
     }
 
-    private void OnRetry(Exception error, TimeSpan delay)
-    {
-        _stats.WriteRetried();
-        var decision = _throttle.Decide("writer|retry");
-
-        if (decision.ShouldLog)
-        {
-            LogRetry(_logger, delay.TotalMilliseconds, error.Message, decision.SuppressedSinceLast);
-        }
-    }
-
     private void OnCircuitStateChanged(CircuitState state)
     {
         _stats.SetDbCircuitState(state switch
@@ -264,9 +265,6 @@ public sealed partial class BatchWriter
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Database is back after {ElapsedMs} ms: writing the held batch of {Count} ticks, then draining the buffer")]
     private static partial void LogWritesResumed(ILogger logger, double elapsedMs, int count);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Retrying the write in {DelayMs} ms ({Error}). Suppressed similar: {Suppressed}")]
-    private static partial void LogRetry(ILogger logger, double delayMs, string error, long suppressed);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Circuit breaker state: {State}")]
     private static partial void LogCircuitStateChanged(ILogger logger, string state);

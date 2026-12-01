@@ -42,7 +42,7 @@ public sealed class PulseReporter
             queues,
             stats.TicksWritten,
             stats.DuplicatesInMemory + stats.DuplicatesInDatabase,
-            stats.TicksDropped + stats.TicksDroppedBeforeBuffer,
+            stats.TicksDropped + stats.TicksDroppedBeforeBuffer + stats.TicksPoisoned,
             stats.MessagesRejected + stats.TicksRejected,
             Database(stats.DbCircuitState));
     }

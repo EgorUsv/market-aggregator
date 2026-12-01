@@ -58,25 +58,17 @@ public sealed class DeduplicationService
                 continue;
             }
 
-            if (Interlocked.Increment(ref _entries) > _maxEntries)
+            if (Volatile.Read(ref _entries) >= _maxEntries)
             {
-                Interlocked.Decrement(ref _entries);
-
-                if (_seen.ContainsKey(key))
-                {
-                    continue;
-                }
-
                 Interlocked.Increment(ref _overflow);
                 return Outcome.Overflow;
             }
 
             if (_seen.TryAdd(key, expiry))
             {
+                Interlocked.Increment(ref _entries);
                 return Outcome.Accepted;
             }
-
-            Interlocked.Decrement(ref _entries);
         }
     }
 

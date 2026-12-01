@@ -1,5 +1,6 @@
 using MarketAggregator.Core.Abstractions;
 using Npgsql;
+using Polly.CircuitBreaker;
 using System.Net.Sockets;
 
 namespace MarketAggregator.Infrastructure.Persistence;
@@ -9,6 +10,11 @@ public sealed class PostgresWriteErrorClassifier : IWriteErrorClassifier
     public bool IsTransient(Exception failure)
     {
         ArgumentNullException.ThrowIfNull(failure);
+
+        if (failure is BrokenCircuitException)
+        {
+            return false;
+        }
 
         for (var error = failure; error is not null; error = error.InnerException)
         {
@@ -20,7 +26,12 @@ public sealed class PostgresWriteErrorClassifier : IWriteErrorClassifier
 
         for (var error = failure; error is not null; error = error.InnerException)
         {
-            if (error is IOException or SocketException or TimeoutException or OperationCanceledException or Polly.ExecutionRejectedException)
+            if (error is IOException or SocketException or TimeoutException)
+            {
+                return true;
+            }
+
+            if (error is Polly.ExecutionRejectedException and not BrokenCircuitException)
             {
                 return true;
             }
