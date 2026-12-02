@@ -216,9 +216,19 @@ public sealed partial class BatchWriter
     }
 
     private TimeSpan NextDelay(TimeSpan current)
-        => current >= _options.Retry.MaxDelay
-            ? _options.Retry.MaxDelay
-            : TimeSpan.FromTicks(Math.Min(current.Ticks * 2, _options.Retry.MaxDelay.Ticks));
+    {
+        if (current >= _options.Retry.MaxDelay)
+        {
+            return _options.Retry.MaxDelay;
+        }
+
+        var next = TimeSpan.FromTicks(Math.Min(current.Ticks * 2, _options.Retry.MaxDelay.Ticks));
+        return _options.Retry.UseJitter
+            ? TimeSpan.FromTicks((long)(next.Ticks * (0.5 + _random.NextDouble() * 0.5)))
+            : next;
+    }
+
+    private static readonly Random _random = new();
 
     private async Task DropRemainderAsync(List<Tick> batch)
     {

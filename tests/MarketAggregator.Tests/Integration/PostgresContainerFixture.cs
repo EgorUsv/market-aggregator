@@ -34,7 +34,6 @@ public sealed class PostgresContainerFixture : IAsyncLifetime
     public PostgresOptions CreateOptions() => new()
     {
         ConnectionString = WithShortTimeout(ConnectionString),
-        TableName = "ticks",
         CommandTimeout = TimeSpan.FromSeconds(5),
         Pooling = true,
         MinPoolSize = 0,

@@ -8,8 +8,6 @@ public sealed class PostgresOptions
 
     public string ConnectionString { get; set; } = string.Empty;
 
-    public string TableName { get; set; } = "ticks";
-
     public TimeSpan CommandTimeout { get; set; } = TimeSpan.FromSeconds(10);
 
     public bool Pooling { get; set; } = true;
@@ -43,15 +41,6 @@ public sealed class PostgresOptions
         if (CommandTimeout < TimeSpan.FromSeconds(1))
         {
             errors.Add($"{path}.{nameof(CommandTimeout)} must be at least 1 second: Npgsql accepts whole seconds.");
-        }
-
-        if (string.IsNullOrWhiteSpace(TableName))
-        {
-            errors.Add($"{path}.{nameof(TableName)} is required.");
-        }
-        else if (!IsSafeIdentifier(TableName))
-        {
-            errors.Add($"{path}.{nameof(TableName)}: only ASCII letters, digits and '_' are allowed, the first character must not be a digit, up to 63 characters (got '{TableName}').");
         }
 
         if (MaxPoolSize < 1)
@@ -101,22 +90,4 @@ public sealed class PostgresOptions
     }
 
     private static int Seconds(TimeSpan value) => (int)Math.Round(value.TotalSeconds, MidpointRounding.AwayFromZero);
-
-    private static bool IsSafeIdentifier(string name)
-    {
-        if (name.Length is 0 or > 63 || !char.IsAsciiLetter(name[0]) && name[0] != '_')
-        {
-            return false;
-        }
-
-        for (var i = 1; i < name.Length; i++)
-        {
-            if (!char.IsAsciiLetterOrDigit(name[i]) && name[i] != '_')
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
 }

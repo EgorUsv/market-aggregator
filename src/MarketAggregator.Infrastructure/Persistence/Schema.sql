@@ -6,9 +6,9 @@ CREATE TABLE IF NOT EXISTS ticks
     ticker      text            NOT NULL,
     price       numeric(38, 18) NOT NULL CHECK (price > 0),
     volume      numeric(38, 18) NOT NULL CHECK (volume >= 0),
-    "timestamp" timestamp       NOT NULL,
-    received_at timestamp       NOT NULL,
-    inserted_at timestamp       NOT NULL DEFAULT (timezone('utc', now())),
+    "timestamp" timestamptz     NOT NULL,
+    received_at timestamptz     NOT NULL,
+    inserted_at timestamptz     NOT NULL DEFAULT (timezone('utc', now())),
     CONSTRAINT pk_ticks PRIMARY KEY (id, "timestamp")
 );
 

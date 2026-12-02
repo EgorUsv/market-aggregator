@@ -1,5 +1,4 @@
-using System.Globalization;
-using System.Text;
+using System.Diagnostics;
 using MarketAggregator.Core.Abstractions;
 using MarketAggregator.Core.Model;
 using Npgsql;
@@ -9,15 +8,16 @@ namespace MarketAggregator.Infrastructure.Persistence;
 
 public sealed class TickRepository : ITickRepository
 {
-    private static readonly CompositeFormat InsertSqlFormat = CompositeFormat.Parse("""
-        INSERT INTO {0} (id, source, ticker, price, volume, "timestamp", received_at)
+    private static readonly ActivitySource _activity = new("MarketAggregator.Repository");
+
+    private const string InsertSql = """
+        INSERT INTO "ticks" (id, source, ticker, price, volume, "timestamp", received_at)
         SELECT * FROM unnest(@ids, @sources, @tickers, @prices, @volumes, @timestamps, @received_ats)
         ON CONFLICT (id, "timestamp") DO NOTHING
         RETURNING 1
-        """);
+        """;
 
     private readonly NpgsqlDataSource _dataSource;
-    private readonly string _insertSql;
 
     public TickRepository(NpgsqlDataSource dataSource, PostgresOptions options)
     {
@@ -25,8 +25,6 @@ public sealed class TickRepository : ITickRepository
         ArgumentNullException.ThrowIfNull(options);
 
         _dataSource = dataSource;
-
-        _insertSql = string.Format(CultureInfo.InvariantCulture, InsertSqlFormat, QuoteIdentifier(options.TableName));
     }
 
     public async Task<int> InsertBatchAsync(IReadOnlyList<Tick> ticks, CancellationToken ct = default)
@@ -40,14 +38,18 @@ public sealed class TickRepository : ITickRepository
 
         var columns = ProjectColumns(ticks);
 
-        await using var command = _dataSource.CreateCommand(_insertSql);
+        using var activity = _activity.StartActivity("InsertBatch");
+        activity?.SetTag("batch.size", ticks.Count);
+        activity?.SetTag("table", "ticks");
+
+        await using var command = _dataSource.CreateCommand(InsertSql);
         AddArrayParameter(command, "ids", NpgsqlDbType.Array | NpgsqlDbType.Uuid, columns.Ids);
         AddArrayParameter(command, "sources", NpgsqlDbType.Array | NpgsqlDbType.Text, columns.Sources);
         AddArrayParameter(command, "tickers", NpgsqlDbType.Array | NpgsqlDbType.Text, columns.Tickers);
         AddArrayParameter(command, "prices", NpgsqlDbType.Array | NpgsqlDbType.Numeric, columns.Prices);
         AddArrayParameter(command, "volumes", NpgsqlDbType.Array | NpgsqlDbType.Numeric, columns.Volumes);
-        AddArrayParameter(command, "timestamps", NpgsqlDbType.Array | NpgsqlDbType.Timestamp, columns.Timestamps);
-        AddArrayParameter(command, "received_ats", NpgsqlDbType.Array | NpgsqlDbType.Timestamp, columns.ReceivedAts);
+        AddArrayParameter(command, "timestamps", NpgsqlDbType.Array | NpgsqlDbType.TimestampTz, columns.Timestamps);
+        AddArrayParameter(command, "received_ats", NpgsqlDbType.Array | NpgsqlDbType.TimestampTz, columns.ReceivedAts);
 
         var inserted = 0;
 
@@ -88,10 +90,7 @@ public sealed class TickRepository : ITickRepository
     private static void AddArrayParameter<T>(NpgsqlCommand command, string name, NpgsqlDbType type, T[] values)
         => command.Parameters.Add(new NpgsqlParameter(name, type) { Value = values });
 
-    private static DateTime AsUtcColumn(DateTime value) => DateTime.SpecifyKind(value, DateTimeKind.Unspecified);
-
-    private static string QuoteIdentifier(string name)
-        => '"' + name.Replace("\"", "\"\"", StringComparison.Ordinal) + '"';
+    private static DateTime AsUtcColumn(DateTime value) => DateTime.SpecifyKind(value, DateTimeKind.Utc);
 
     private sealed class Columns(int count)
     {

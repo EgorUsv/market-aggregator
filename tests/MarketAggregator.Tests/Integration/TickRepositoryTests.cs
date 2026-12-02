@@ -1,6 +1,5 @@
 using MarketAggregator.Core.Model;
 using MarketAggregator.Infrastructure.Persistence;
-using Npgsql;
 
 namespace MarketAggregator.Tests.Integration;
 
@@ -77,17 +76,4 @@ public sealed class TickRepositoryTests(PostgresContainerFixture fixture)
         Assert.Equal(0, await repository.InsertBatchAsync([], TestContext.Current.CancellationToken));
     }
 
-    [Fact]
-    public async Task InsertBatch_surfaces_postgres_errors_for_a_missing_table()
-    {
-        var options = fixture.CreateOptions();
-        options.TableName = "does_not_exist";
-        await using var dataSource = options.BuildDataSource();
-        var repository = new TickRepository(dataSource, options);
-
-        var exception = await Assert.ThrowsAsync<PostgresException>(
-            () => repository.InsertBatchAsync([Tick(1)], TestContext.Current.CancellationToken));
-
-        Assert.Equal("42P01", exception.SqlState);
-    }
 }
