@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using MarketAggregator.Core.Abstractions;
 using MarketAggregator.Core.Model;
 using Npgsql;
@@ -8,8 +7,6 @@ namespace MarketAggregator.Infrastructure.Persistence;
 
 public sealed class TickRepository : ITickRepository
 {
-    private static readonly ActivitySource _activity = new("MarketAggregator.Repository");
-
     private const string InsertSql = """
         INSERT INTO "ticks" (id, source, ticker, price, volume, "timestamp", received_at)
         SELECT * FROM unnest(@ids, @sources, @tickers, @prices, @volumes, @timestamps, @received_ats)
@@ -18,13 +15,14 @@ public sealed class TickRepository : ITickRepository
         """;
 
     private readonly NpgsqlDataSource _dataSource;
+    private readonly SchemaInitializer? _schema;
 
-    public TickRepository(NpgsqlDataSource dataSource, PostgresOptions options)
+    public TickRepository(NpgsqlDataSource dataSource, SchemaInitializer? schema = null)
     {
         ArgumentNullException.ThrowIfNull(dataSource);
-        ArgumentNullException.ThrowIfNull(options);
 
         _dataSource = dataSource;
+        _schema = schema;
     }
 
     public async Task<int> InsertBatchAsync(IReadOnlyList<Tick> ticks, CancellationToken ct = default)
@@ -36,11 +34,12 @@ public sealed class TickRepository : ITickRepository
             return 0;
         }
 
-        var columns = ProjectColumns(ticks);
+        if (_schema is not null)
+        {
+            await _schema.EnsureAppliedAsync(ct);
+        }
 
-        using var activity = _activity.StartActivity("InsertBatch");
-        activity?.SetTag("batch.size", ticks.Count);
-        activity?.SetTag("table", "ticks");
+        var columns = ProjectColumns(ticks);
 
         await using var command = _dataSource.CreateCommand(InsertSql);
         AddArrayParameter(command, "ids", NpgsqlDbType.Array | NpgsqlDbType.Uuid, columns.Ids);

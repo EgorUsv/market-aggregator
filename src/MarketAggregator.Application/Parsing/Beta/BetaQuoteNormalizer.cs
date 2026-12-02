@@ -6,8 +6,17 @@ namespace MarketAggregator.Application.Parsing.Beta;
 
 public sealed class BetaQuoteNormalizer : IQuoteNormalizer<BetaMessage>
 {
+    private const string HeartbeatEvent = "hb";
+
     public ParseResult Normalize(BetaMessage raw, string source, DateTimeOffset receivedAt, ParseOutput output)
     {
+        if (raw.Event is not null)
+        {
+            return string.Equals(raw.Event, HeartbeatEvent, StringComparison.Ordinal)
+                ? ParseResult.Ignored(raw.Event)
+                : ParseResult.Rejected(RejectReason.UnsupportedFormat);
+        }
+
         if (raw.Symbol is null)
         {
             return ParseResult.Rejected(RejectReason.MissingField);

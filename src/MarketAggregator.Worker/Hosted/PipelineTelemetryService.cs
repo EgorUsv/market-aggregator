@@ -18,6 +18,7 @@ public sealed partial class PipelineTelemetryService : BackgroundService
     private readonly TelemetryOptions _options;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<PipelineTelemetryService> _logger;
+    private readonly AccountingMonitor _accounting = new();
 
     public PipelineTelemetryService(
         AggregationPipeline pipeline,
@@ -68,7 +69,7 @@ public sealed partial class PipelineTelemetryService : BackgroundService
 
     private void CheckAccounting(PipelineStatsSnapshot snapshot)
     {
-        if (snapshot.Unaccounted == 0)
+        if (_accounting.Observe(snapshot) is not { } delta)
         {
             return;
         }
@@ -77,13 +78,13 @@ public sealed partial class PipelineTelemetryService : BackgroundService
 
         if (decision.ShouldLog)
         {
-            LogUnaccounted(_logger, snapshot.Unaccounted, decision.SuppressedSinceLast, snapshot);
+            LogUnaccounted(_logger, delta, decision.SuppressedSinceLast, snapshot);
         }
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "{Pulse}")]
     private static partial void LogPulse(ILogger logger, string pulse);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Accounting invariant violated: {Delta} ticks unaccounted (suppressed similar: {Suppressed}). {Snapshot}")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "Accounting invariant violated: {Delta} ticks unaccounted while the pipeline is idle (suppressed similar: {Suppressed}). {Snapshot}")]
     private static partial void LogUnaccounted(ILogger logger, long delta, long suppressed, PipelineStatsSnapshot snapshot);
 }

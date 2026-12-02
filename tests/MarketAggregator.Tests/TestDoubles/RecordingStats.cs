@@ -127,6 +127,8 @@ public sealed class RecordingStats : IPipelineStats
         TicksPoisoned = TicksPoisoned,
         TicksDropped = TicksDropped,
         TicksDroppedBeforeBuffer = TicksDroppedBeforeBuffer,
+        WriteRetries = WriteRetries,
+        Reconnects = Reconnects,
         BufferDepth = BufferDepth,
         UpcomingInFlight = UpcomingInFlight,
         DbCircuitState = DbCircuitState,

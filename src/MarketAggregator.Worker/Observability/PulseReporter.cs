@@ -44,7 +44,9 @@ public sealed class PulseReporter
             stats.DuplicatesInMemory + stats.DuplicatesInDatabase,
             stats.TicksDropped + stats.TicksPoisoned,
             stats.MessagesRejected + stats.TicksRejected,
-            Database(stats.DbCircuitState));
+            Database(stats.DbCircuitState),
+            stats.Reconnects,
+            stats.WriteRetries);
     }
 
     private long SampleRate(long extracted, DateTimeOffset now)

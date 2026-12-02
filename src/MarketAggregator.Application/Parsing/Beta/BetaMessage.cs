@@ -5,6 +5,9 @@ namespace MarketAggregator.Application.Parsing.Beta;
 
 public sealed record BetaMessage
 {
+    [JsonPropertyName("e")]
+    public string? Event { get; init; }
+
     [JsonPropertyName("s")]
     public string? Symbol { get; init; }
 

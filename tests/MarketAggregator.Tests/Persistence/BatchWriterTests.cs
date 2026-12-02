@@ -70,7 +70,112 @@ public sealed class BatchWriterTests
 
         Assert.Equal(2, stats.TicksPoisoned);
         Assert.Equal(0, stats.TicksWritten);
-        Assert.Equal(1, repository.CallCount);
+
+        Assert.Equal(3, repository.CallCount);
+    }
+
+    [Fact]
+    public async Task Permanent_error_on_one_row_poisons_only_that_row_and_writes_the_rest()
+    {
+        var options = Options();
+        var stats = new RecordingStats();
+        var buffer = new TickBuffer(options, stats, NullLogger<TickBuffer>.Instance);
+        var written = new List<Tick>();
+        var repository = new FakeTickRepository((ticks, _) =>
+        {
+            if (ticks.Any(static t => t.Price == 105m))
+            {
+                return Task.FromException<int>(new InvalidOperationException("numeric field overflow"));
+            }
+
+            lock (written)
+            {
+                written.AddRange(ticks);
+            }
+
+            return Task.FromResult(ticks.Count);
+        });
+
+        var writerOptions = WriterOptions();
+        writerOptions.BatchSize = 8;
+
+        var writer = new BatchWriter(
+            buffer,
+            repository,
+            stats,
+            Substitute.For<IWriteErrorClassifier>(),
+            writerOptions,
+            TimeProvider.System,
+            NullLogger<BatchWriter>.Instance,
+            new LogThrottle(TimeProvider.System));
+
+        for (var n = 1; n <= 8; n++)
+        {
+            await buffer.OfferAsync(Tick(n), CancellationToken.None);
+        }
+
+        using var cts = new CancellationTokenSource();
+        var run = writer.RunAsync(cts.Token);
+
+        await WaitUntilAsync(() => stats.TicksWritten + stats.TicksPoisoned == 8, TimeSpan.FromSeconds(5));
+
+        cts.Cancel();
+        await run;
+
+        Assert.Equal(1, stats.TicksPoisoned);
+        Assert.Equal(7, stats.TicksWritten);
+        Assert.Equal(0, stats.TicksDropped);
+        Assert.DoesNotContain(written, static t => t.Price == 105m);
+        Assert.Equal(7, written.Select(static t => t.Price).Distinct().Count());
+    }
+
+    [Fact]
+    public async Task Shutdown_while_database_is_down_accounts_every_held_and_buffered_tick()
+    {
+        var options = Options();
+        var stats = new RecordingStats();
+        var buffer = new TickBuffer(options, stats, NullLogger<TickBuffer>.Instance);
+        var classifier = Substitute.For<IWriteErrorClassifier>();
+        classifier.IsTransient(Arg.Any<Exception>()).Returns(true);
+        var repository = new FakeTickRepository(
+            (_, _) => Task.FromException<int>(new TimeoutException("database is down")));
+
+        var writerOptions = WriterOptions();
+        writerOptions.Retry = new RetryOptions
+        {
+            BaseDelay = TimeSpan.FromMilliseconds(10),
+            MaxDelay = TimeSpan.FromMilliseconds(20),
+            UseJitter = false,
+        };
+
+        var writer = new BatchWriter(
+            buffer,
+            repository,
+            stats,
+            classifier,
+            writerOptions,
+            TimeProvider.System,
+            NullLogger<BatchWriter>.Instance,
+            new LogThrottle(TimeProvider.System));
+
+        for (var n = 1; n <= 5; n++)
+        {
+            await buffer.OfferAsync(Tick(n), CancellationToken.None);
+        }
+
+        using var cts = new CancellationTokenSource();
+        var run = writer.RunAsync(cts.Token);
+
+        await WaitUntilAsync(() => stats.WriteRetries >= 3, TimeSpan.FromSeconds(5));
+
+        buffer.Complete();
+        cts.Cancel();
+        await run;
+
+        Assert.Equal(0, stats.TicksWritten);
+        Assert.Equal(0, stats.TicksPoisoned);
+        Assert.Equal(5, stats.TicksDropped);
+        Assert.Equal(0, stats.Snapshot().Unaccounted);
     }
 
     [Fact]

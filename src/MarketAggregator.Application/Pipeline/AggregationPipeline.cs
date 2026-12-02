@@ -64,7 +64,7 @@ public sealed partial class AggregationPipeline : IDisposable
 
     public IReadOnlyList<BufferStatus> Buffers => _buffer.Snapshot();
 
-    public PipelineStatsSnapshot Stats => _stats.Snapshot() with { Buffers = Buffers };
+    public PipelineStatsSnapshot Stats => _stats.Snapshot() with { Buffers = Buffers, BufferDepth = _buffer.Depth };
 
     public void Start()
     {
@@ -81,8 +81,9 @@ public sealed partial class AggregationPipeline : IDisposable
         var loopToken = _loopsCts.Token;
 
         _sourceTasks = [.. _sources.Select(source => Guarded($"source {source.Name}", RunSourceAsync(source, sourceToken)))];
-        _loopTasks = [Guarded("dedup cleanup", _dedup.RunCleanupAsync(loopToken))];
-        _writerTask = Guarded("writer", _writer.RunAsync(_drainCts.Token));
+
+        _loopTasks = [Guarded("dedup cleanup", Supervise("dedup cleanup", _dedup.RunCleanupAsync, loopToken))];
+        _writerTask = Guarded("writer", Supervise("writer", _writer.RunAsync, _drainCts.Token));
 
         LogStarted(_logger, _sources.Count, _buffer.Capacity);
     }
@@ -109,6 +110,11 @@ public sealed partial class AggregationPipeline : IDisposable
             _drainTimer = _timeProvider.CreateTimer(CancelDrain, _drainCts, _shutdown.DrainTimeout, Timeout.InfiniteTimeSpan);
             await AwaitWithin([_writerTask!], _shutdown.DrainTimeout + TimeSpan.FromSeconds(1), "writer", stoppingToken);
 
+            if (_writerTask!.IsCompleted)
+            {
+                _writer.AccountUnwritten();
+            }
+
             LogStopped(_logger);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -132,7 +138,15 @@ public sealed partial class AggregationPipeline : IDisposable
             ct);
 
     private ResiliencePipeline BuildWorkerRestart(SourceDescriptor source)
-        => new ResiliencePipelineBuilder()
+        => BuildRestart(args => OnWorkerCrashed(source, args));
+
+    private async Task Supervise(string component, Func<CancellationToken, Task> body, CancellationToken ct)
+        => await BuildRestart(args => OnComponentCrashed(component, args)).ExecuteAsync(
+            async token => await body(token),
+            ct);
+
+    private ResiliencePipeline BuildRestart(Func<OnRetryArguments<object>, ValueTask> onRetry)
+        => new ResiliencePipelineBuilder { TimeProvider = _timeProvider }
             .AddRetry(new RetryStrategyOptions
             {
                 ShouldHandle = new PredicateBuilder().Handle<Exception>(static ex => ex is not OperationCanceledException),
@@ -141,9 +155,19 @@ public sealed partial class AggregationPipeline : IDisposable
                 MaxDelay = _reconnect.MaxDelay,
                 MaxRetryAttempts = int.MaxValue,
                 UseJitter = _reconnect.UseJitter,
-                OnRetry = args => OnWorkerCrashed(source, args),
+                OnRetry = onRetry,
             })
             .Build();
+
+    private ValueTask OnComponentCrashed(string component, OnRetryArguments<object> args)
+    {
+        if (args.Outcome.Exception is { } error)
+        {
+            LogComponentRestarting(_logger, component, args.AttemptNumber + 1, args.RetryDelay.TotalMilliseconds, error);
+        }
+
+        return default;
+    }
 
     private ValueTask OnWorkerCrashed(SourceDescriptor source, OnRetryArguments<object> args)
     {
@@ -221,6 +245,9 @@ public sealed partial class AggregationPipeline : IDisposable
 
     [LoggerMessage(Level = LogLevel.Critical, Message = "Source worker {Source} crashed, restarting, attempt {Attempt}")]
     private static partial void LogWorkerCrashed(ILogger logger, string source, int attempt, Exception error);
+
+    [LoggerMessage(Level = LogLevel.Critical, Message = "Background component {Component} crashed, restarting (attempt {Attempt}) in {DelayMs} ms")]
+    private static partial void LogComponentRestarting(ILogger logger, string component, int attempt, double delayMs, Exception error);
 
     [LoggerMessage(Level = LogLevel.Critical, Message = "Background component {Component} crashed")]
     private static partial void LogComponentFaulted(ILogger logger, string component, Exception error);

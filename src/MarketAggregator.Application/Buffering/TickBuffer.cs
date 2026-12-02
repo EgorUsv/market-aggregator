@@ -53,9 +53,15 @@ public sealed partial class TickBuffer
 
     public async ValueTask<bool> OfferAsync(Tick tick, CancellationToken ct)
     {
-        if (!_byName.TryGetValue(tick.Source, out var buffer) || IsClosed)
+        if (!_byName.TryGetValue(tick.Source, out var buffer))
         {
-            _stats.TickDroppedBeforeBuffer(IsClosed ? RejectReason.Shutdown : RejectReason.BufferFull, 1, tick.Source);
+            _stats.TickDroppedBeforeBuffer(RejectReason.UnknownSource, 1, tick.Source);
+            return false;
+        }
+
+        if (IsClosed)
+        {
+            _stats.TickDroppedBeforeBuffer(RejectReason.Shutdown, 1, tick.Source);
             return false;
         }
 
@@ -82,8 +88,14 @@ public sealed partial class TickBuffer
                 Accept(buffer);
                 return true;
 
+            case OverflowDecision.ClosedAfterEviction:
+                _stats.TickDropped(RejectReason.Shutdown, 1, tick.Source);
+                _stats.TickDroppedBeforeBuffer(RejectReason.Shutdown, 1, tick.Source);
+                ReportDepth();
+                return false;
+
             default:
-                _stats.TickDroppedBeforeBuffer(RejectReason.BufferFull, 1, tick.Source);
+                _stats.TickDroppedBeforeBuffer(RejectReason.Shutdown, 1, tick.Source);
                 return false;
         }
     }
@@ -155,7 +167,7 @@ public sealed partial class TickBuffer
         => new(
             source.Name,
             _options.Capacity,
-            OverflowStrategies.Create<Tick>());
+            OverflowStrategies.Create<Tick>(() => IsClosed));
 
     private void Accept(SourceBuffer buffer)
     {

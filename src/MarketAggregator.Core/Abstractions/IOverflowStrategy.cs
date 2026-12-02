@@ -6,9 +6,11 @@ public enum OverflowDecision
 {
     Accepted,
 
-    DroppedNewest,
-
     DroppedOldest,
+
+    Closed,
+
+    ClosedAfterEviction,
 }
 
 public interface IOverflowStrategy<T>

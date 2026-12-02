@@ -25,9 +25,21 @@ public sealed class TickValidator
             return false;
         }
 
+        if (tick.Price > _options.MaxPrice)
+        {
+            reason = RejectReason.PriceOutOfRange;
+            return false;
+        }
+
         if (tick.Volume < 0m)
         {
             reason = RejectReason.NegativeVolume;
+            return false;
+        }
+
+        if (tick.Volume > _options.MaxVolume)
+        {
+            reason = RejectReason.VolumeOutOfRange;
             return false;
         }
 

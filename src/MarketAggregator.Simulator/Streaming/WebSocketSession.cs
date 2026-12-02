@@ -27,15 +27,21 @@ public sealed partial class WebSocketSession
 
     private readonly SubscriberRegistry _registry;
     private readonly FaultStateStore _faults;
+    private readonly RecentQuotesRing _ring;
+    private readonly SimulatorOptions _options;
     private readonly ILogger<WebSocketSession> _logger;
 
     public WebSocketSession(
         SubscriberRegistry registry,
         FaultStateStore faults,
+        RecentQuotesRing ring,
+        SimulatorOptions options,
         ILogger<WebSocketSession> logger)
     {
         _registry = registry;
         _faults = faults;
+        _ring = ring;
+        _options = options;
         _logger = logger;
     }
 
@@ -49,7 +55,14 @@ public sealed partial class WebSocketSession
         }
 
         using var socket = await context.WebSockets.AcceptWebSocketAsync();
-        var subscriber = _registry.Connect(context.Connection.RemoteIpAddress?.ToString());
+
+        var replay = new List<PublishedMessage>(_options.ReplayOnConnect);
+        if (_options.ReplayOnConnect > 0)
+        {
+            _ring.CopyLatest(replay, _options.ReplayOnConnect);
+        }
+
+        var subscriber = _registry.Connect(context.Connection.RemoteIpAddress?.ToString(), replay);
 
         try
         {

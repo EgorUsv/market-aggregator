@@ -38,7 +38,7 @@ public sealed class AlphaFormatter : IQuoteFormatter
         return buffer.WrittenSpan.ToArray();
     }
 
-    public byte[]? SerializeHeartbeat() => null;
+    public byte[]? SerializeHeartbeat() => """{"event":"heartbeat"}"""u8.ToArray();
 
     private static void WriteQuote(Utf8JsonWriter writer, QuoteSample quote, MessageDefect defect)
     {

@@ -80,7 +80,7 @@ public sealed class CircuitBreakerOptions
 
     public int MinimumThroughput { get; set; } = 3;
 
-    public TimeSpan SamplingDuration { get; set; } = TimeSpan.FromSeconds(30);
+    public TimeSpan SamplingDuration { get; set; } = TimeSpan.FromSeconds(10);
 
     public TimeSpan BreakDuration { get; set; } = TimeSpan.FromSeconds(10);
 

@@ -31,8 +31,8 @@ public sealed class Subscriber
 
 public sealed partial class SubscriberRegistry
 {
-    [LoggerMessage(EventId = 20, Level = LogLevel.Information, Message = "Subscriber {Tag} connected from {RemoteIp}")]
-    private static partial void LogConnected(ILogger logger, string tag, string? remoteIp);
+    [LoggerMessage(EventId = 20, Level = LogLevel.Information, Message = "Subscriber {Tag} connected from {RemoteIp}, replayed {Replayed} recent frames")]
+    private static partial void LogConnected(ILogger logger, string tag, string? remoteIp, int replayed);
 
     [LoggerMessage(EventId = 21, Level = LogLevel.Information, Message = "Subscriber {Tag} unregistered")]
     private static partial void LogUnregistered(ILogger logger, string tag);
@@ -53,7 +53,7 @@ public sealed partial class SubscriberRegistry
         _logger = logger;
     }
 
-    public Subscriber Connect(string? remoteIp)
+    public Subscriber Connect(string? remoteIp, IReadOnlyList<PublishedMessage>? replay = null)
     {
         var channel = Channel.CreateBounded<PublishedMessage>(new BoundedChannelOptions(_capacity)
         {
@@ -62,9 +62,20 @@ public sealed partial class SubscriberRegistry
             SingleWriter = false
         });
 
+        var replayed = 0;
+        foreach (var message in replay ?? [])
+        {
+            if (!channel.Writer.TryWrite(message))
+            {
+                break;
+            }
+
+            replayed++;
+        }
+
         var subscriber = new Subscriber(Guid.NewGuid(), remoteIp, channel);
         _subscribers[subscriber.Id] = subscriber;
-        LogConnected(_logger, subscriber.Tag, remoteIp);
+        LogConnected(_logger, subscriber.Tag, remoteIp, replayed);
         return subscriber;
     }
 

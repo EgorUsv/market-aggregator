@@ -25,7 +25,7 @@ public sealed class TickRepositoryTests(PostgresContainerFixture fixture)
 
         var ticks = new[] { Tick(1), Tick(2), Tick(3) };
         await using var dataSource = fixture.CreateOptions().BuildDataSource();
-        var repository = new TickRepository(dataSource, fixture.CreateOptions());
+        var repository = new TickRepository(dataSource);
 
         var inserted = await repository.InsertBatchAsync(ticks, TestContext.Current.CancellationToken);
 
@@ -40,7 +40,7 @@ public sealed class TickRepositoryTests(PostgresContainerFixture fixture)
 
         var ticks = new[] { Tick(1), Tick(2) };
         await using var dataSource = fixture.CreateOptions().BuildDataSource();
-        var repository = new TickRepository(dataSource, fixture.CreateOptions());
+        var repository = new TickRepository(dataSource);
 
         Assert.Equal(2, await repository.InsertBatchAsync(ticks, TestContext.Current.CancellationToken));
 
@@ -58,7 +58,7 @@ public sealed class TickRepositoryTests(PostgresContainerFixture fixture)
 
         var tick = Tick(1) with { Id = TickId.Empty };
         await using var dataSource = fixture.CreateOptions().BuildDataSource();
-        var repository = new TickRepository(dataSource, fixture.CreateOptions());
+        var repository = new TickRepository(dataSource);
 
         var inserted = await repository.InsertBatchAsync([tick], TestContext.Current.CancellationToken);
 
@@ -72,7 +72,7 @@ public sealed class TickRepositoryTests(PostgresContainerFixture fixture)
     public async Task InsertBatch_returns_zero_for_empty_batch()
     {
         await using var dataSource = fixture.CreateOptions().BuildDataSource();
-        var repository = new TickRepository(dataSource, fixture.CreateOptions());
+        var repository = new TickRepository(dataSource);
         Assert.Equal(0, await repository.InsertBatchAsync([], TestContext.Current.CancellationToken));
     }
 

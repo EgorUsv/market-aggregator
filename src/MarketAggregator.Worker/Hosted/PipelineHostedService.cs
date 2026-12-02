@@ -33,7 +33,7 @@ public sealed partial class PipelineHostedService : IHostedService
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        await _schema.InitializeAsync(cancellationToken);
+        await _schema.TryApplyOnStartupAsync(cancellationToken);
 
         _pipeline.Start();
         LogPipelineStarted(_logger, _pipeline.SourceCount);
@@ -44,8 +44,14 @@ public sealed partial class PipelineHostedService : IHostedService
         await _pipeline.StopAsync(cancellationToken);
 
         _stats.SetDedupCounts(_dedup.Entries, _dedup.OverflowCount);
-        var final = _pulse.Capture(_pipeline.Stats).Line;
+        var snapshot = _pipeline.Stats;
+        var final = _pulse.Capture(snapshot).Line;
         LogFinalPulse(_logger, final);
+
+        if (snapshot.Unaccounted != 0)
+        {
+            LogFinalUnaccounted(_logger, snapshot.Unaccounted, snapshot);
+        }
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Pipeline started, sources: {Sources}")]
@@ -53,4 +59,7 @@ public sealed partial class PipelineHostedService : IHostedService
 
     [LoggerMessage(Level = LogLevel.Information, Message = "{Pulse}")]
     private static partial void LogFinalPulse(ILogger logger, string pulse);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Accounting does not balance after shutdown: {Delta} ticks unaccounted. {Snapshot}")]
+    private static partial void LogFinalUnaccounted(ILogger logger, long delta, Core.Model.PipelineStatsSnapshot snapshot);
 }

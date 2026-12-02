@@ -5,10 +5,10 @@ namespace MarketAggregator.Application.Buffering;
 
 public static class OverflowStrategies
 {
-    public static IOverflowStrategy<T> Create<T>() => new DropOldestOverflowStrategy<T>();
+    public static IOverflowStrategy<T> Create<T>(Func<bool> isClosed) => new DropOldestOverflowStrategy<T>(isClosed);
 }
 
-internal sealed class DropOldestOverflowStrategy<T> : IOverflowStrategy<T>
+internal sealed class DropOldestOverflowStrategy<T>(Func<bool> isClosed) : IOverflowStrategy<T>
 {
     public string Name => "DropOldest";
 
@@ -24,17 +24,18 @@ internal sealed class DropOldestOverflowStrategy<T> : IOverflowStrategy<T>
         {
             if (writer.TryWrite(item))
             {
-                return ValueTask.FromResult(evicted ? OverflowDecision.DroppedOldest : OverflowDecision.Accepted);
+                return new(evicted ? OverflowDecision.DroppedOldest : OverflowDecision.Accepted);
             }
 
-            if (!reader.TryRead(out _))
+            if (isClosed() || evicted)
             {
-                return ValueTask.FromResult(writer.TryWrite(item)
-                    ? (evicted ? OverflowDecision.DroppedOldest : OverflowDecision.Accepted)
-                    : OverflowDecision.DroppedNewest);
+                return new(evicted ? OverflowDecision.ClosedAfterEviction : OverflowDecision.Closed);
             }
 
-            evicted = true;
+            if (reader.TryRead(out _))
+            {
+                evicted = true;
+            }
         }
     }
 }

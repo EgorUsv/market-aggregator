@@ -64,7 +64,7 @@ public sealed class BatchWriterIntegrationTests(PostgresContainerFixture fixture
         var buffer = new TickBuffer(Aggregator(), stats, NullLogger<TickBuffer>.Instance);
         var options = fixture.CreateOptions();
         await using var dataSource = options.BuildDataSource();
-        var realRepository = new TickRepository(dataSource, options);
+        var realRepository = new TickRepository(dataSource);
 
         var toggled = new ToggledFailureRepository(realRepository);
         var writer = new BatchWriter(

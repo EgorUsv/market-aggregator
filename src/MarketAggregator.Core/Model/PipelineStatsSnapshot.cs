@@ -26,6 +26,16 @@ public sealed record PipelineStatsSnapshot
 
     public long TicksDroppedBeforeBuffer { get; init; }
 
+    public long WriteRetries { get; init; }
+
+    public long Reconnects { get; init; }
+
+    public long DedupEntries { get; init; }
+
+    public long DedupOverflow { get; init; }
+
+    public bool WriteHeld { get; init; }
+
     public int BufferDepth { get; init; }
 
     public int BufferCapacity { get; init; }
@@ -45,5 +55,5 @@ public sealed record PipelineStatsSnapshot
         => $"recv={MessagesReceived} ign={MessagesIgnored} msgrej={MessagesRejected} ext={TicksExtracted} " +
            $"rej={TicksRejected} dupMem={DuplicatesInMemory} buf={BufferDepth}/{BufferCapacity} " +
            $"written={TicksWritten} dupDb={DuplicatesInDatabase} poisoned={TicksPoisoned} " +
-           $"dropped={TicksDropped} unaccounted={Unaccounted}";
+           $"dropped={TicksDropped} retries={WriteRetries} reconnects={Reconnects} unaccounted={Unaccounted}";
 }

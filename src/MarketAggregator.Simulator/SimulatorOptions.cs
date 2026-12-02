@@ -16,8 +16,29 @@ public sealed class SimulatorOptions
 
     public TimeSpan HeartbeatInterval { get; set; } = TimeSpan.FromSeconds(5);
 
+    public int ReplayOnConnect { get; set; } = 20;
+
+    public TimeSpan PeriodicDuplicateInterval { get; set; } = TimeSpan.Zero;
+
+    public int PeriodicDuplicateCount { get; set; } = 5;
+
     public void Validate()
     {
+        if (ReplayOnConnect < 0 || ReplayOnConnect > ReplayBufferSize)
+        {
+            throw new ArgumentOutOfRangeException(nameof(ReplayOnConnect), ReplayOnConnect, "Simulator:ReplayOnConnect must be between 0 and ReplayBufferSize");
+        }
+
+        if (PeriodicDuplicateInterval < TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(PeriodicDuplicateInterval), PeriodicDuplicateInterval, "Simulator:PeriodicDuplicateInterval must not be negative");
+        }
+
+        if (PeriodicDuplicateCount <= 0 || PeriodicDuplicateCount > ReplayBufferSize)
+        {
+            throw new ArgumentOutOfRangeException(nameof(PeriodicDuplicateCount), PeriodicDuplicateCount, "Simulator:PeriodicDuplicateCount must be between 1 and ReplayBufferSize");
+        }
+
         if (ReplayBufferSize <= 0)
         {
             throw new ArgumentOutOfRangeException(nameof(ReplayBufferSize), ReplayBufferSize, "Simulator:ReplayBufferSize must be greater than zero");

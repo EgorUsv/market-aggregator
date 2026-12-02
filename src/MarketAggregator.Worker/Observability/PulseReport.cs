@@ -16,7 +16,9 @@ public sealed record PulseReport(
     long Duplicates,
     long Dropped,
     long Bad,
-    string Database)
+    string Database,
+    long Reconnects,
+    long WriteRetries)
 {
     [JsonIgnore]
     public string Line => BuildLine();
@@ -49,7 +51,9 @@ public sealed record PulseReport(
             .Append(" | Dup: ").Append(Duplicates)
             .Append(" | Drop: ").Append(Dropped)
             .Append(" | Bad: ").Append(Bad)
-            .Append(" | DB: ").Append(Database);
+            .Append(" | DB: ").Append(Database)
+            .Append(" | Reconnects: ").Append(Reconnects)
+            .Append(" | DB retries: ").Append(WriteRetries);
 
         return builder.ToString();
     }

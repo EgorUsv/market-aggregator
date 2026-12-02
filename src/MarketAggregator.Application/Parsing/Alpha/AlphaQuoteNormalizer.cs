@@ -6,8 +6,17 @@ namespace MarketAggregator.Application.Parsing.Alpha;
 
 public sealed class AlphaQuoteNormalizer : IQuoteNormalizer<AlphaMessage>
 {
+    private const string HeartbeatEvent = "heartbeat";
+
     public ParseResult Normalize(AlphaMessage raw, string source, DateTimeOffset receivedAt, ParseOutput output)
     {
+        if (raw.Event is not null)
+        {
+            return string.Equals(raw.Event, HeartbeatEvent, StringComparison.OrdinalIgnoreCase)
+                ? ParseResult.Ignored(raw.Event)
+                : ParseResult.Rejected(RejectReason.UnsupportedFormat);
+        }
+
         if (raw.Symbol is null)
         {
             return ParseResult.Rejected(RejectReason.MissingField);

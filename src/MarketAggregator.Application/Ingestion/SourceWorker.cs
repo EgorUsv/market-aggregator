@@ -11,6 +11,8 @@ namespace MarketAggregator.Application.Ingestion;
 
 public sealed partial class SourceWorker
 {
+    private const int PreviewBytes = 64;
+
     private readonly SourceDescriptor _source;
     private readonly IExchangeConnectionFactory _factory;
     private readonly IQuoteParser _parser;
@@ -126,7 +128,7 @@ public sealed partial class SourceWorker
     }
 
     private ResiliencePipeline BuildReconnectPipeline()
-        => new ResiliencePipelineBuilder()
+        => new ResiliencePipelineBuilder { TimeProvider = _timeProvider }
             .AddRetry(new RetryStrategyOptions
             {
                 ShouldHandle = new PredicateBuilder().Handle<SessionEndedException>(),
@@ -313,11 +315,20 @@ public sealed partial class SourceWorker
         _stats.TicksExtracted(_source.Name, _output.AcceptedCount + _output.Rejections.Count);
 
         var anyRejected = _output.Rejections.Count > 0;
+        var quotes = _output.Quotes;
 
-        foreach (var quote in _output.Quotes)
+        for (var i = 0; i < quotes.Count; i++)
         {
-            var outcome = await _consumer.ConsumeAsync(quote, ct);
-            anyRejected |= outcome == TickProcessOutcome.Rejected;
+            try
+            {
+                var outcome = await _consumer.ConsumeAsync(quotes[i], ct);
+                anyRejected |= outcome == TickProcessOutcome.Rejected;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                _stats.TickDroppedBeforeBuffer(RejectReason.Shutdown, quotes.Count - i, _source.Name);
+                throw;
+            }
         }
 
         return anyRejected;
@@ -393,7 +404,7 @@ public sealed partial class SourceWorker
     private static string Preview(ReadOnlyMemory<byte> payload)
     {
         var span = payload.Span;
-        var length = Math.Min(span.Length, 3);
+        var length = Math.Min(span.Length, PreviewBytes);
         Span<char> chars = stackalloc char[length];
 
         for (var i = 0; i < length; i++)
@@ -402,7 +413,7 @@ public sealed partial class SourceWorker
             chars[i] = c is >= ' ' and <= '~' ? c : '.';
         }
 
-        return new string(chars);
+        return span.Length > PreviewBytes ? new string(chars) + "..." : new string(chars);
     }
 
     private static string Describe(SessionOutcome outcome) => outcome switch

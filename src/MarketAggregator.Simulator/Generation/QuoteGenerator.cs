@@ -28,8 +28,9 @@ public sealed partial class QuoteGenerator : BackgroundService
     private readonly Dictionary<string, RandomWalkPriceModel> _models;
     private readonly string _formatName;
     private readonly string _symbolList;
-    private readonly byte[]? _heartbeat;
+    private readonly List<PublishedMessage> _duplicates = [];
     private DateTimeOffset _nextHeartbeat;
+    private DateTimeOffset _nextDuplicate;
     private double _pendingTicks;
     private long _driftTicks;
     private DateTimeOffset _lastTimestamp = DateTimeOffset.UnixEpoch;
@@ -51,7 +52,6 @@ public sealed partial class QuoteGenerator : BackgroundService
         _symbols = options.Symbols;
         _formatName = formatter.Format.ToString();
         _symbolList = string.Join(", ", _symbols);
-        _heartbeat = formatter.SerializeHeartbeat();
         _models = new Dictionary<string, RandomWalkPriceModel>(_symbols.Length, StringComparer.Ordinal);
 
         foreach (var symbol in _symbols)
@@ -64,6 +64,7 @@ public sealed partial class QuoteGenerator : BackgroundService
     {
         LogStarted(_logger, _formatName, _symbolList);
         _nextHeartbeat = DateTimeOffset.UtcNow + _options.HeartbeatInterval;
+        _nextDuplicate = DateTimeOffset.UtcNow + _options.PeriodicDuplicateInterval;
         var lastRun = Environment.TickCount64;
 
         try
@@ -78,6 +79,7 @@ public sealed partial class QuoteGenerator : BackgroundService
 
                 EmitQuotes(elapsed);
                 EmitHeartbeat();
+                EmitPeriodicDuplicates();
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -139,12 +141,36 @@ public sealed partial class QuoteGenerator : BackgroundService
 
         _nextHeartbeat = DateTimeOffset.UtcNow + _options.HeartbeatInterval;
 
-        if (_heartbeat is null)
+        if (_formatter.SerializeHeartbeat() is not { } heartbeat)
         {
             return;
         }
 
-        _registry.Broadcast(new PublishedMessage(_heartbeat, [], StreamKind.Heartbeat));
+        _registry.Broadcast(new PublishedMessage(heartbeat, [], StreamKind.Heartbeat));
+    }
+
+    private void EmitPeriodicDuplicates()
+    {
+        var state = _faults.Current;
+        if (_options.PeriodicDuplicateInterval <= TimeSpan.Zero || state.Frozen || state.TicksPerSecond <= 0)
+        {
+            return;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        if (_nextDuplicate > now)
+        {
+            return;
+        }
+
+        _nextDuplicate = now + _options.PeriodicDuplicateInterval;
+
+        _duplicates.Clear();
+        _ring.CopyLatest(_duplicates, _options.PeriodicDuplicateCount);
+        foreach (var frame in _duplicates)
+        {
+            _registry.Broadcast(frame);
+        }
     }
 
     private void Publish(byte[] payload, IReadOnlyList<QuoteSample> quotes)

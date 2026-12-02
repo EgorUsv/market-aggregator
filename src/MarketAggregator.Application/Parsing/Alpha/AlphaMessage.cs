@@ -5,6 +5,9 @@ namespace MarketAggregator.Application.Parsing.Alpha;
 
 public sealed record AlphaMessage
 {
+    [JsonPropertyName("event")]
+    public string? Event { get; init; }
+
     [JsonPropertyName("symbol")]
     public string? Symbol { get; init; }
 

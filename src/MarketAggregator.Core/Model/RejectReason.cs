@@ -14,6 +14,8 @@ public enum RejectReason
     NegativeVolume,
     InvalidTicker,
     TimestampOutOfRange,
+    PriceOutOfRange,
+    VolumeOutOfRange,
 
     TooLarge,
     UnexpectedBinary,
@@ -23,6 +25,7 @@ public enum RejectReason
     BufferFull,
     DatabaseRejected,
     Shutdown,
+    UnknownSource,
 }
 
 public static class RejectReasonExtensions
@@ -39,12 +42,15 @@ public static class RejectReasonExtensions
         RejectReason.NegativeVolume => "negative_volume",
         RejectReason.InvalidTicker => "invalid_ticker",
         RejectReason.TimestampOutOfRange => "timestamp_out_of_range",
+        RejectReason.PriceOutOfRange => "price_out_of_range",
+        RejectReason.VolumeOutOfRange => "volume_out_of_range",
         RejectReason.TooLarge => "too_large",
         RejectReason.UnexpectedBinary => "unexpected_binary",
         RejectReason.ParserException => "parser_exception",
         RejectReason.BufferFull => "buffer_full",
         RejectReason.DatabaseRejected => "db_rejected",
         RejectReason.Shutdown => "shutdown",
+        RejectReason.UnknownSource => "unknown_source",
         _ => "other",
     };
 }

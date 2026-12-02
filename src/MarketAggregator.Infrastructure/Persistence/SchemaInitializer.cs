@@ -6,7 +6,7 @@ using Npgsql;
 
 namespace MarketAggregator.Infrastructure.Persistence;
 
-public sealed partial class SchemaInitializer
+public sealed partial class SchemaInitializer : IDisposable
 {
     private const string SchemaResourceSuffix = ".Persistence.Schema.sql";
 
@@ -20,6 +20,8 @@ public sealed partial class SchemaInitializer
     private readonly IWriteErrorClassifier _classifier;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<SchemaInitializer> _logger;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private volatile bool _applied;
 
     public SchemaInitializer(
         NpgsqlDataSource dataSource,
@@ -38,6 +40,49 @@ public sealed partial class SchemaInitializer
         _logger = logger;
     }
 
+    public bool IsApplied => _applied;
+
+    public void Dispose() => _gate.Dispose();
+
+    public async ValueTask EnsureAppliedAsync(CancellationToken ct)
+    {
+        if (_applied)
+        {
+            return;
+        }
+
+        await _gate.WaitAsync(ct);
+        try
+        {
+            if (_applied)
+            {
+                return;
+            }
+
+            await ApplyAsync(ct);
+            _applied = true;
+            LogApplied(_logger, 1);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<bool> TryApplyOnStartupAsync(CancellationToken ct)
+    {
+        try
+        {
+            await EnsureAppliedAsync(ct);
+            return true;
+        }
+        catch (Exception failure) when (!ct.IsCancellationRequested && _classifier.IsTransient(failure))
+        {
+            LogDeferred(_logger, failure);
+            return false;
+        }
+    }
+
     public async Task InitializeAsync(CancellationToken ct)
     {
         var delay = InitialRetryDelay;
@@ -48,8 +93,7 @@ public sealed partial class SchemaInitializer
 
             try
             {
-                await ApplyAsync(ct);
-                LogApplied(_logger, attempt);
+                await EnsureAppliedAsync(ct);
                 return;
             }
             catch (Exception failure) when (attempt < MaxAttempts && !ct.IsCancellationRequested && _classifier.IsTransient(failure))
@@ -89,6 +133,9 @@ public sealed partial class SchemaInitializer
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Database schema applied (attempts: {Attempts})")]
     private static partial void LogApplied(ILogger logger, int attempts);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Database is not reachable at startup: ingestion starts anyway, the schema will be applied before the first write")]
+    private static partial void LogDeferred(ILogger logger, Exception failure);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Database schema not applied, attempt {Attempt} hit a transient error, retrying in {DelayMs} ms")]
     private static partial void LogRetry(ILogger logger, int attempt, double delayMs, Exception failure);

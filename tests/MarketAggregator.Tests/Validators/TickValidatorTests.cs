@@ -64,6 +64,32 @@ public sealed class TickValidatorTests
     }
 
     [Fact]
+    public void Rejects_price_that_would_overflow_the_database_column()
+    {
+        var tick = ValidTick() with { Price = 1e21m };
+
+        Assert.False(CreateValidator().TryValidate(tick, out var reason));
+        Assert.Equal(RejectReason.PriceOutOfRange, reason);
+    }
+
+    [Fact]
+    public void Rejects_volume_above_the_configured_maximum()
+    {
+        var tick = ValidTick() with { Volume = new ValidationOptions().MaxVolume + 1m };
+
+        Assert.False(CreateValidator().TryValidate(tick, out var reason));
+        Assert.Equal(RejectReason.VolumeOutOfRange, reason);
+    }
+
+    [Fact]
+    public void Options_reject_limits_that_do_not_fit_the_database_column()
+    {
+        var options = new ValidationOptions { MaxPrice = ValidationOptions.StorageLimit };
+
+        Assert.Contains(options.Validate("Validation"), static e => e.Contains(nameof(ValidationOptions.MaxPrice), StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Rejects_default_timestamp()
     {
         var tick = ValidTick() with { Timestamp = default };

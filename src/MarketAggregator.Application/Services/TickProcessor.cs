@@ -27,10 +27,8 @@ public sealed class TickProcessor
         _stats = stats;
     }
 
-    public TickProcessingResult Process(Tick tick, CancellationToken ct)
+    public TickProcessingResult Process(Tick tick)
     {
-        ct.ThrowIfCancellationRequested();
-
         if (!_validator.TryValidate(tick, out var reason))
         {
             _stats.TickRejected(tick.Source, reason);

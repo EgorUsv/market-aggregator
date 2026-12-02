@@ -12,6 +12,9 @@ x-simulator-defaults: &simulator-defaults
     Simulator__ReplayBufferSize: "1000"
     Simulator__PerClientQueueCapacity: "10000"
     Simulator__HeartbeatInterval: "00:00:05"
+    Simulator__ReplayOnConnect: "0"
+    Simulator__PeriodicDuplicateInterval: "00:00:00"
+    Simulator__PeriodicDuplicateCount: "1"
 
 services:
 

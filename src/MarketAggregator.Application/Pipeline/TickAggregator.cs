@@ -20,7 +20,7 @@ public sealed class TickAggregator : ITickConsumer
 
     public async ValueTask<TickProcessOutcome> ConsumeAsync(Tick tick, CancellationToken ct)
     {
-        var result = _processor.Process(tick, ct);
+        var result = _processor.Process(tick);
 
         if (result.Outcome != TickProcessOutcome.Accepted)
         {

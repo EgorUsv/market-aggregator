@@ -39,7 +39,7 @@ public sealed class SourceWorkerReconnectTests
 
         var factory = new FakeConnectionFactory(first, second);
         var consumer = new CountingConsumer(target: 2);
-        var time = new FakeTimeProvider(Base);
+        var time = TimeProvider.System;
 
         var worker = new SourceWorker(
             new SourceDescriptor("alpha", "alpha", "ws://alpha"),

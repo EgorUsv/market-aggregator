@@ -72,12 +72,14 @@ public static class ChaosEndpoints
         var frames = new List<PublishedMessage>(Math.Min(value, ring.Capacity));
         ring.CopyLatest(frames, value);
 
+        var tickCount = 0;
         foreach (var frame in frames)
         {
             registry.Broadcast(frame);
+            tickCount += frame.Quotes.Count;
         }
 
-        return Results.Ok(new { resent = frames.Count });
+        return Results.Ok(new { resent = tickCount });
     }
 
     private static IResult Malformed(int? count, RecentQuotesRing ring, SubscriberRegistry registry, MalformedMessageFactory malformed)
@@ -97,12 +99,21 @@ public static class ChaosEndpoints
 
         MalformedKind[] kinds = [MalformedKind.InvalidSyntax, MalformedKind.NegativePrice, MalformedKind.EmptyTicker];
 
+        var rejectedCount = 0;
         for (var i = 0; i < value; i++)
         {
             var payload = malformed.Create(latest[0], kinds[i % kinds.Length]);
             registry.Broadcast(new PublishedMessage(payload, []));
+
+            rejectedCount += kinds[i % kinds.Length] switch
+            {
+                MalformedKind.InvalidSyntax => 1,
+                MalformedKind.NegativePrice => latest[0].Quotes.Count,
+                MalformedKind.EmptyTicker => latest[0].Quotes.Count,
+                _ => 1
+            };
         }
 
-        return Results.Ok(new { sent = value });
+        return Results.Ok(new { sent = rejectedCount });
     }
 }
