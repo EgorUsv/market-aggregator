@@ -1,5 +1,3 @@
-using System.Globalization;
-using System.Text;
 using MarketAggregator.Application.Diagnostics;
 using MarketAggregator.Application.Services;
 using MarketAggregator.Core.Abstractions;
@@ -394,25 +392,18 @@ public sealed partial class SourceWorker
 
     private static string Preview(ReadOnlyMemory<byte> payload)
     {
-        var bytes = payload.Span[..Math.Min(payload.Length, PreviewBytes)];
-        var builder = new StringBuilder(bytes.Length * 2);
+        var span = payload.Span;
+        var length = Math.Min(span.Length, 3);
+        Span<char> chars = stackalloc char[length];
 
-        foreach (var b in bytes)
+        for (var i = 0; i < length; i++)
         {
-            if (b is >= 0x20 and < 0x7F)
-            {
-                builder.Append((char)b);
-            }
-            else
-            {
-                builder.Append('\\').Append('x').Append(b.ToString("X2", CultureInfo.InvariantCulture));
-            }
+            var c = (char)span[i];
+            chars[i] = c is >= ' ' and <= '~' ? c : '.';
         }
 
-        return builder.ToString();
+        return new string(chars);
     }
-
-    private const int PreviewBytes = 256;
 
     private static string Describe(SessionOutcome outcome) => outcome switch
     {
